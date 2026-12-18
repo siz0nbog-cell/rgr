@@ -1,0 +1,297 @@
+Pager usage is off.
+CREATE FUNCTION
+=== 01 ENVIRONMENT AND SECURITY ===
+                                                             version                                                             
+---------------------------------------------------------------------------------------------------------------------------------
+ PostgreSQL 18.6 (Ubuntu 18.6-0ubuntu0.26.04.1) on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 15.2.0-16ubuntu1) 15.2.0, 64-bit
+(1 row)
+
+ current_database |        clock_timestamp        
+------------------+-------------------------------
+ rgz_skud_rebuild | 2026-12-04 19:34:00.797916+00
+(1 row)
+
+  rolname   | rolsuper | rolbypassrls 
+------------+----------+--------------
+ app_writer | f        | f
+ app_owner  | f        | f
+ auditor    | f        | f
+(3 rows)
+
+      relname       | relrowsecurity | relforcerowsecurity 
+--------------------+----------------+---------------------
+ biometric_template | t              | t
+ person             | t              | t
+ credential         | t              | t
+ access_grant       | t              | t
+ access_event       | t              | t
+(5 rows)
+
+ nspname |            proname             |   owner   | prosecdef 
+---------+--------------------------------+-----------+-----------
+ app     | active_segment                 | app_owner | t
+ app     | delete_person                  | app_owner | t
+ app     | ensure_access_event_time_index | app_owner | t
+ app     | grant_zone_access              | app_owner | t
+ app     | issue_credential               | app_owner | t
+ app     | register_access_event          | app_owner | t
+ app     | request_temp_privilege         | app_owner | t
+ app     | set_session_ctx                | app_owner | t
+ audit   | backup_audit_logs              | app_owner | f
+ audit   | log_connection                 | app_owner | t
+ audit   | lr4_log_row_change             | app_owner | t
+ audit   | mask_function_params           | app_owner | f
+ audit   | write_change_log               | app_owner | t
+ audit   | write_login_log                | app_owner | t
+(14 rows)
+
+BEGIN
+INSERT 0 3
+SET
+SET
+=== 02 LOGIN AND CONTEXT ===
+ log_connection 
+----------------
+ 
+(1 row)
+
+ set_session_ctx 
+-----------------
+ 
+(1 row)
+
+ session_user | current_user | current_setting | current_setting 
+--------------+--------------+-----------------+-----------------
+ rgz_writer_1 | app_writer   | 1               | 301
+(1 row)
+
+ segment_id | count 
+------------+-------
+          1 |     7
+(1 row)
+
+                      expect_error                       
+---------------------------------------------------------
+ PASS 42501: Контекст недоступен для логина rgz_writer_1
+(1 row)
+
+ set_config 
+------------
+ 2
+(1 row)
+
+ forged_context_visible_rows 
+-----------------------------
+                           0
+(1 row)
+
+ set_session_ctx 
+-----------------
+ 
+(1 row)
+
+=== 03 JIT DENIED CASES ===
+                   expect_error                    
+---------------------------------------------------
+ PASS 42501: Temporary privilege absent or expired
+(1 row)
+
+                    expect_error                     
+-----------------------------------------------------
+ PASS 42501: Operation is not allowed for this login
+(1 row)
+
+                     expect_error                      
+-------------------------------------------------------
+ PASS 22023: Duration must be between 1 and 60 minutes
+(1 row)
+
+                     expect_error                      
+-------------------------------------------------------
+ PASS 22023: Duration must be between 1 and 60 minutes
+(1 row)
+
+                  expect_error                  
+------------------------------------------------
+ PASS 42501: permission denied for table person
+(1 row)
+
+                       expect_error                        
+-----------------------------------------------------------
+ PASS 42501: permission denied for table temp_access_state
+(1 row)
+
+=== 04 JIT REQUEST AND EXECUTION ===
+          expires_at           
+-------------------------------
+ 2026-12-04 19:35:00.814258+00
+(1 row)
+
+ own_deleted 
+-------------
+           1
+(1 row)
+
+ foreign_deleted 
+-----------------
+               0
+(1 row)
+
+RESET
+RESET
+ caller_role  |   operation   |   ttl    | backend_pid 
+--------------+---------------+----------+-------------
+ rgz_writer_1 | delete_person | 00:01:00 |       31000
+(1 row)
+
+  login_role  | operation |                                       old_data                                       | new_data 
+--------------+-----------+--------------------------------------------------------------------------------------+----------
+ rgz_writer_1 | DELETE    | {"status": "active", "person_id": 910001, "segment_id": 1, "employee_number": "***"} | 
+(1 row)
+
+SET
+SET
+=== 05 REAL TTL EXPIRY: WAIT 61 SECONDS ===
+         wait_started          
+-------------------------------
+ 2026-12-04 19:34:00.821299+00
+(1 row)
+
+ pg_sleep 
+----------
+ 
+(1 row)
+
+        wait_finished         
+------------------------------
+ 2026-12-04 19:35:01.87305+00
+(1 row)
+
+       set_config       
+------------------------
+ 2099-01-01 00:00:00+00
+(1 row)
+
+                   expect_error                    
+---------------------------------------------------
+ PASS 42501: Temporary privilege absent or expired
+(1 row)
+
+ own_row_still_exists 
+----------------------
+                    1
+(1 row)
+
+RESET
+RESET
+=== 06 AUDITOR AND READONLY AUDIT ===
+SET
+ segment_id | count 
+------------+-------
+          1 |     6
+          2 |     6
+(2 rows)
+
+ caller_role  |   operation   |          expires_at           
+--------------+---------------+-------------------------------
+ rgz_writer_1 | delete_person | 2026-12-04 19:35:00.814258+00
+(1 row)
+
+                      expect_error                       
+---------------------------------------------------------
+ PASS 42501: permission denied for table temp_access_log
+(1 row)
+
+RESET
+=== 07 VIEWS: CHECK OPTION AND DETAIL ATTEMPT ===
+SET
+SET
+ set_session_ctx 
+-----------------
+ 
+(1 row)
+
+ person_id | segment_id | status 
+-----------+------------+--------
+         1 |          1 | active
+         3 |          1 | active
+         5 |          1 | active
+         7 |          1 | active
+    910002 |          1 | active
+(5 rows)
+
+                            expect_error                            
+--------------------------------------------------------------------
+ PASS 44000: new row violates check option for view "active_person"
+(1 row)
+
+ segment_id | max 
+------------+-----
+          1 |   6
+(1 row)
+
+                 expect_error                  
+-----------------------------------------------
+ PASS 42703: column "person_id" does not exist
+(1 row)
+
+                  expect_error                  
+------------------------------------------------
+ PASS 42501: permission denied for table person
+(1 row)
+
+RESET
+RESET
+=== 08 UPDATE AUDIT ===
+SET
+SET
+ set_session_ctx 
+-----------------
+ 
+(1 row)
+
+UPDATE 1
+                               expect_error                                
+---------------------------------------------------------------------------
+ PASS 42501: new row violates row-level security policy for table "person"
+(1 row)
+
+INSERT 0 1
+                               expect_error                                
+---------------------------------------------------------------------------
+ PASS 42501: new row violates row-level security policy for table "person"
+(1 row)
+
+RESET
+RESET
+  login_role  | operation |                                       old_data                                       |                                       new_data                                        
+--------------+-----------+--------------------------------------------------------------------------------------+---------------------------------------------------------------------------------------
+ rgz_writer_1 | UPDATE    | {"status": "active", "person_id": 910002, "segment_id": 1, "employee_number": "***"} | {"status": "blocked", "person_id": 910002, "segment_id": 1, "employee_number": "***"}
+(1 row)
+
+   username   | client_ip 
+--------------+-----------
+ rgz_writer_1 | 
+(1 row)
+
+=== 09 ARCHIVE ===
+INSERT 0 2
+ table_name |          changed_at           
+------------+-------------------------------
+ rgz_old    | 2026-10-25 19:35:01.903059+00
+ rgz_new    | 2026-12-04 19:35:01.903086+00
+(2 rows)
+
+ moved_count 
+-------------
+           1
+(1 row)
+
+ source  | table_name 
+---------+------------
+ journal | rgz_new
+ archive | rgz_old
+(2 rows)
+
+ROLLBACK
+=== ALL TEST FIXTURES ROLLED BACK ===
